@@ -1,28 +1,91 @@
-# Gherkin [![Hex.pm](https://img.shields.io/hexpm/v/gherkin.svg)](https://hex.pm/packages/gherkin)
+# Gherkin
 
-[![Coverage Status](https://coveralls.io/repos/github/cabbage-ex/gherkin/badge.svg?branch=master)](https://coveralls.io/github/cabbage-ex/gherkin?branch=master)
-[![CircleCI](https://circleci.com/gh/cabbage-ex/gherkin.svg?style=svg)](https://circleci.com/gh/cabbage-ex/gherkin)
+[![CI](https://github.com/tomasz-tomczyk/gherkin/actions/workflows/ci.yml/badge.svg)](https://github.com/tomasz-tomczyk/gherkin/actions/workflows/ci.yml)
 
-A Gherkin file parser written in Elixir. Parses `.feature` files and translates them to native Elixir terms for processing.
+A **spec-conformant** Gherkin (`.feature`) parser for Elixir.
 
-Extracted from https://github.com/meadsteve/white-bread
+It parses Cucumber `.feature` source into a cucumber-messages `GherkinDocument`
+AST and compiles it into runnable **pickles** — the same two-stage pipeline the
+reference Cucumber implementations use:
+
+```text
+source text --(parse)--> %Gherkin.AST.GherkinDocument{} --(pickles)--> [%Gherkin.Pickle{}]
+```
+
+## Highlights
+
+- **Spec-conformant** — full AST, pickle compilation, error reporting, and the
+  Markdown-with-Gherkin (`.feature.md`) dialect, matched against the upstream corpus.
+- **Zero runtime dependencies** — pure Elixir; the only dev dependency is `ex_doc`.
+- **Built-in JSON** — uses Elixir 1.18+'s built-in `JSON` module, no `jason`.
+- **80 dialects** — the i18n keyword data is vendored and loaded once into
+  `:persistent_term`.
+
+## Usage
+
+### Parse to an AST
+
+```elixir
+{:ok, doc} = Gherkin.parse("Feature: Hi\n  Scenario: S\n    Given a step\n")
+doc.feature.name
+#=> "Hi"
+```
+
+`parse/2` returns `{:ok, %Gherkin.AST.GherkinDocument{}}` or `{:error, errors}`,
+where each error is a `{message, %Gherkin.Location{}}` tuple. Use `parse!/2` to
+get the document directly and raise `Gherkin.ParseError` on malformed input.
+
+### Compile to pickles
+
+A runner consumes pickles, never raw `.feature` syntax. `pickles/2` expands
+scenario-outline rows, prepends background steps, unions inherited tags, and
+substitutes `<placeholder>` values:
+
+```elixir
+[pickle] = Gherkin.pickles("Feature: Hi\n  Scenario: S\n    Given a step\n")
+{pickle.name, Enum.map(pickle.steps, & &1.text)}
+#=> {"S", ["a step"]}
+```
+
+### Options
+
+- `:uri` — the source uri embedded in the document / pickles (default `""`).
+- `:markdown` — parse the source as the Markdown-with-Gherkin dialect
+  (`.feature.md`). Defaults to auto-detection: a `:uri` ending in `.md` is parsed
+  as Markdown.
 
 ## Installation
 
-The package can be installed as:
+Add `:gherkin` to your deps:
 
 ```elixir
 def deps do
-  [{:gherkin, "~> 2.0"}]
+  [{:gherkin, "~> 3.0"}]
 end
 ```
 
-## Example Usage
+## Requirements
 
-```elixir
-%Gherkin.Elements.Feature{scenarios: scenarios} = File.read!("test/features/coffee.feature") |> Gherkin.parse()
-# Do something with `scenarios`
+- Elixir `~> 1.18` (built and tested on 1.18, 1.19, and 1.20)
+- Erlang/OTP 27+
 
-# Also supports file streams for larger files (must read by lines, bytes not supported)
-%Gherkin.Elements.Feature{scenarios: scenarios} = File.stream!("test/features/coffee.feature") |> Gherkin.parse()
+## Conformance
+
+Validated against the official [`cucumber/gherkin`](https://github.com/cucumber/gherkin)
+`testdata` corpus, byte-for-byte against the upstream golden NDJSON (after key
+sorting + URI normalization):
+
+| Area                    | Score  |
+| ----------------------- | ------ |
+| AST                     | 46/46  |
+| Pickles                 | 46/46  |
+| Errors (bad input)      | 11/11  |
+| Markdown AST            | 5/5    |
+| Markdown Pickles        | 5/5    |
+
+The conformance suite is a CI gate: it asserts 100% in every area and fails the
+build on any regression. Run it locally with:
+
+```sh
+mix conformance      # alias for: mix test --only conformance
 ```
